@@ -1,0 +1,9 @@
+{
+  "n_clusters": 3,
+  "sample_step": 10,
+  "max_segment_km": 0.35,
+  "max_segment_seconds": 120,
+  "max_segment_speed_kmh": 90.0,
+  "theme": "dark",
+  "map_type": "openstreetmap"
+}
