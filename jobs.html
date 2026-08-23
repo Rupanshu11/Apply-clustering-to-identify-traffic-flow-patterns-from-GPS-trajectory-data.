@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clustering Job - Traffic Clustering</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body class="{{ 'light' if settings.theme == 'light' else 'dark' }}">
+    <div class="layout">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-logo">🛰</div>
+                <h2><span>Traffic</span> Clustering</h2>
+            </div>
+            <a class="nav-item" href="{{ url_for('index') }}">🏠 Dashboard</a>
+            <a class="nav-item active" href="{{ url_for('clustering_job') }}">🧩 Clustering Job</a>
+            <a class="nav-item" href="{{ url_for('history_page') }}">↺ History</a>
+            <a class="nav-item" href="{{ url_for('setting_page') }}">⚙ Setting</a>
+        </aside>
+        <main class="main">
+            <div class="topbar"></div>
+            <div class="content">
+                <h1 class="hero-title">Clustering Job</h1>
+                <div class="hero-subtitle">Current configuration and quick actions.</div>
+
+                <div class="stats-grid">
+                    <div class="stat">
+                        <div class="stat-value">{{ stats.files_processed }}</div>
+                        <div class="stat-label">Total Jobs Processed</div>
+                    </div>
+                    <div class="stat">
+                        <div class="stat-value">{{ settings.n_clusters }}</div>
+                        <div class="stat-label">Configured Cluster Count</div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <h3 style="margin-top:0;">Job Settings Snapshot</h3>
+                    <table>
+                        <tbody>
+                            <tr><th>Sample step</th><td>{{ settings.sample_step }}</td></tr>
+                            <tr><th>Max segment distance</th><td>{{ settings.max_segment_km }} km</td></tr>
+                            <tr><th>Max segment time gap</th><td>{{ settings.max_segment_seconds }} sec</td></tr>
+                            <tr><th>Max segment speed</th><td>{{ settings.max_segment_speed_kmh }} km/h</td></tr>
+                        </tbody>
+                    </table>
+                    <div style="margin-top:12px;">
+                        <a class="btn" href="{{ url_for('setting_page') }}">Open Setting</a>
+                        <a class="btn secondary" href="{{ url_for('index') }}">Run New Job</a>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+</body>
+</html>

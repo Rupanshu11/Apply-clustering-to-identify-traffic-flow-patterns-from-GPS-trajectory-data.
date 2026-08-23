@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Traffic Cluster Map</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <style>.subtitle{color:#9ca3af;font-size:.85rem}.cluster-card{border:1px solid #2f3b52;border-left:4px solid #3b82f6;border-radius:10px;padding:10px;background:rgba(15,23,42,.65);margin-bottom:10px}</style>
+</head>
+<body class="{{ 'light' if settings.theme == 'light' else 'dark' }}">
+    <div class="layout">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-logo">🛰</div>
+                <h2><span>Traffic</span> Clustering</h2>
+            </div>
+            <a class="nav-item" href="{{ url_for('index') }}">🏠 Dashboard</a>
+            <a class="nav-item" href="{{ url_for('clustering_job') }}">🧩 Clustering Job</a>
+            <a class="nav-item" href="{{ url_for('history_page') }}">↺ History</a>
+            <a class="nav-item" href="{{ url_for('setting_page') }}">⚙ Setting</a>
+        </aside>
+        <main class="main">
+            <div class="topbar"></div>
+            <div class="content" style="max-width:none;display:grid;grid-template-columns:300px 1fr;gap:14px;">
+                <div class="panel">
+                    <h3 style="margin-top:0;">Traffic Analysis Map</h3>
+                    <div class="subtitle" id="clusterCountText">Loading analysis...</div>
+                    <div style="margin:12px 0;">
+                        <button id="fitBtn" type="button">Reset View</button>
+                        <a class="btn secondary" href="{{ url_for('index') }}">Upload New File</a>
+                    </div>
+                    <h4>Cluster Statistics</h4>
+                    <div id="statsList"></div>
+                </div>
+                <div class="panel">
+                    <div id="map"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script type="application/json" id="map-page-config">
+{{ {
+    "map_type": settings["map_type"],
+    "max_segment_km": settings["max_segment_km"],
+    "max_segment_seconds": settings["max_segment_seconds"],
+    "max_segment_speed_kmh": settings["max_segment_speed_kmh"],
+    "sample_step": settings["sample_step"],
+} | tojson }}
+    </script>
+    <script>
+        const MAP_CFG = JSON.parse(document.getElementById("map-page-config").textContent);
+        const map = L.map("map", { zoomControl: true });
+        const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap contributors"
+        });
+        const hot = L.tileLayer("https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap contributors, HOT"
+        });
+        const defaultMapType = MAP_CFG.map_type;
+        if (defaultMapType === "osm_hot") {
+            hot.addTo(map);
+        } else {
+            osm.addTo(map);
+        }
+
+        const clusterColors = { 0: "#ef4444", 1: "#22c55e", 2: "#3b82f6", 3: "#f59e0b", 4: "#a855f7", 5: "#06b6d4" };
+        const lineGroups = {};
+        const pointGroup = L.layerGroup();
+        const MAX_SEGMENT_KM = MAP_CFG.max_segment_km;
+        const MAX_SEGMENT_SECONDS = MAP_CFG.max_segment_seconds;
+        const MAX_SEGMENT_SPEED_KMH = MAP_CFG.max_segment_speed_kmh;
+        pointGroup.addTo(map);
+
+        const baseMaps = { OpenStreetMap: osm, "OSM Hot": hot };
+        let layerControl = null;
+        function setLayerControl(clusterLineGroups) {
+            if (layerControl) {
+                map.removeControl(layerControl);
+            }
+            const overlays = { "Sampled Points": pointGroup };
+            Object.keys(clusterLineGroups)
+                .map((id) => parseInt(id, 10))
+                .sort((a, b) => a - b)
+                .forEach((clusterId) => {
+                    overlays["Cluster " + clusterId] = clusterLineGroups[clusterId];
+                });
+            layerControl = L.control.layers(baseMaps, overlays, { collapsed: false }).addTo(map);
+        }
+        setLayerControl({});
+
+        function computeDistanceKm(p1, p2) {
+            const toRad = (deg) => deg * Math.PI / 180;
+            const earthRadiusKm = 6371;
+            const dLat = toRad(p2.lat - p1.lat);
+            const dLon = toRad(p2.lon - p1.lon);
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(toRad(p1.lat)) * Math.cos(toRad(p2.lat)) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return 2 * earthRadiusKm * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+
+        function renderStats(points) {
+            const statsList = document.getElementById("statsList");
+            const clusterCountText = document.getElementById("clusterCountText");
+            statsList.innerHTML = "";
+
+            const statsByCluster = {};
+            points.forEach((p) => {
+                if (!statsByCluster[p.cluster]) {
+                    statsByCluster[p.cluster] = { points: 0, speeds: [] };
+                }
+                statsByCluster[p.cluster].points += 1;
+            });
+
+            for (let i = 1; i < points.length; i += 1) {
+                const p1 = points[i - 1];
+                const p2 = points[i];
+                const dtSeconds = p2.timeObj && p1.timeObj ? (p2.timeObj - p1.timeObj) / 1000 : 0;
+                if (dtSeconds > 0 && statsByCluster[p2.cluster]) {
+                    const kmh = (computeDistanceKm(p1, p2) / dtSeconds) * 3600;
+                    if (Number.isFinite(kmh)) {
+                        statsByCluster[p2.cluster].speeds.push(kmh);
+                    }
+                }
+            }
+
+            const clusterIds = Object.keys(statsByCluster).map((id) => parseInt(id, 10)).sort((a, b) => a - b);
+            clusterCountText.textContent = clusterIds.length + " clusters identified";
+
+            clusterIds.forEach((clusterId) => {
+                const clusterStats = statsByCluster[clusterId];
+                const avg = clusterStats.speeds.length
+                    ? clusterStats.speeds.reduce((acc, s) => acc + s, 0) / clusterStats.speeds.length
+                    : 0;
+                const max = clusterStats.speeds.length ? Math.max(...clusterStats.speeds) : 0;
+
+                const card = document.createElement("div");
+                card.className = "cluster-card";
+                card.style.borderLeftColor = clusterColors[clusterId] || "#94a3b8";
+                card.innerHTML = [
+                    "<h4>Cluster " + clusterId + "</h4>",
+                    "<p>Points: <strong>" + clusterStats.points + "</strong></p>",
+                    "<p>Avg Speed: <strong>" + avg.toFixed(1) + " km/h</strong></p>",
+                    "<p>Max: <strong>" + max.toFixed(1) + " km/h</strong></p>"
+                ].join("");
+                statsList.appendChild(card);
+
+            });
+        }
+
+        fetch("/static/output.csv")
+            .then((response) => response.text())
+            .then((csv) => {
+                const lines = csv.trim().split(/\r?\n/);
+                if (lines.length < 2) {
+                    map.setView([20, 78], 5);
+                    document.getElementById("clusterCountText").textContent = "No points found";
+                    setLayerControl({});
+                    return;
+                }
+
+                const header = lines.shift().split(",").map((h) => h.trim());
+                const latIdx = header.indexOf("latitude");
+                const lonIdx = header.indexOf("longitude");
+                const speedIdx = header.indexOf("speed");
+                const clusterIdx = header.indexOf("cluster");
+                const timeIdx = header.indexOf("datetime");
+
+                if (latIdx < 0 || lonIdx < 0 || clusterIdx < 0) {
+                    map.setView([20, 78], 5);
+                    document.getElementById("clusterCountText").textContent = "Missing required CSV columns";
+                    setLayerControl({});
+                    return;
+                }
+
+                const points = lines
+                    .map((line) => line.split(",").map((c) => c.trim()))
+                    .map((cols) => ({
+                        lat: parseFloat(cols[latIdx]),
+                        lon: parseFloat(cols[lonIdx]),
+                        speed: speedIdx >= 0 ? parseFloat(cols[speedIdx]) : NaN,
+                        cluster: parseInt(cols[clusterIdx], 10),
+                        time: timeIdx >= 0 ? cols[timeIdx] : "",
+                        timeObj: timeIdx >= 0 && cols[timeIdx] ? new Date(cols[timeIdx]) : null
+                    }))
+                    .filter((p) => !Number.isNaN(p.lat) && !Number.isNaN(p.lon) && !Number.isNaN(p.cluster));
+
+                renderStats(points);
+
+                const clusterIdsPresent = [...new Set(points.map((p) => p.cluster))]
+                    .filter((id) => Number.isFinite(id))
+                    .sort((a, b) => a - b);
+                clusterIdsPresent.forEach((cid) => {
+                    if (!lineGroups[cid]) {
+                        lineGroups[cid] = L.layerGroup().addTo(map);
+                    }
+                });
+
+                const sampled = points.filter((_, i) => i % MAP_CFG.sample_step === 0);
+                const allCoords = sampled.map((p) => [p.lat, p.lon]);
+
+                sampled.forEach((p, i) => {
+                    const marker = L.circleMarker([p.lat, p.lon], {
+                        radius: 3,
+                        color: clusterColors[p.cluster] || "#94a3b8",
+                        fillColor: clusterColors[p.cluster] || "#94a3b8",
+                        fillOpacity: 0.9,
+                        weight: 1
+                    }).bindTooltip(
+                        "#" + i + "<br>Cluster: " + p.cluster + "<br>Speed: " + (Number.isFinite(p.speed) ? p.speed.toFixed(6) : "N/A")
+                    );
+                    pointGroup.addLayer(marker);
+                });
+
+                for (let i = 1; i < sampled.length; i += 1) {
+                    const p1 = sampled[i - 1];
+                    const p2 = sampled[i];
+                    const dtSeconds = p2.timeObj && p1.timeObj ? (p2.timeObj - p1.timeObj) / 1000 : 0;
+                    const segmentKm = computeDistanceKm(p1, p2);
+                    const segmentKmh = dtSeconds > 0 ? (segmentKm / dtSeconds) * 3600 : Infinity;
+
+                    // Do not connect points across large jumps or unrealistic speeds.
+                    if (
+                        dtSeconds <= 0 ||
+                        dtSeconds > MAX_SEGMENT_SECONDS ||
+                        segmentKm > MAX_SEGMENT_KM ||
+                        segmentKmh > MAX_SEGMENT_SPEED_KMH
+                    ) {
+                        continue;
+                    }
+
+                    const color = clusterColors[p2.cluster] || "#94a3b8";
+
+                    const segment = L.polyline([[p1.lat, p1.lon], [p2.lat, p2.lon]], {
+                        color,
+                        weight: 4,
+                        opacity: 0.85
+                    });
+
+                    segment.bindPopup(
+                        "<b>Cluster:</b> " + p2.cluster +
+                        "<br><b>Speed:</b> " + (Number.isFinite(p2.speed) ? p2.speed.toFixed(6) : "N/A") +
+                        "<br><b>Time:</b> " + (p2.time || "N/A")
+                    );
+                    segment.on("mouseover", function onHover() { this.setStyle({ weight: 7, opacity: 1 }); });
+                    segment.on("mouseout", function onOut() { this.setStyle({ weight: 4, opacity: 0.85 }); });
+
+                    const grp = lineGroups[p2.cluster];
+                    if (grp) {
+                        grp.addLayer(segment);
+                    }
+                }
+
+                setLayerControl(lineGroups);
+
+                if (allCoords.length > 0) {
+                    map.fitBounds(allCoords, { padding: [20, 20] });
+                } else {
+                    map.setView([20, 78], 5);
+                }
+
+                document.getElementById("fitBtn").addEventListener("click", () => {
+                    if (allCoords.length > 0) {
+                        map.fitBounds(allCoords, { padding: [20, 20] });
+                    }
+                });
+            })
+            .catch(() => {
+                map.setView([20, 78], 5);
+                document.getElementById("clusterCountText").textContent = "Could not load analysis data";
+                setLayerControl({});
+            });
+    </script>
+</body>
+</html>

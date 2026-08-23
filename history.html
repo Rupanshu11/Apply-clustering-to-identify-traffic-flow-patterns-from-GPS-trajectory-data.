@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>History - Traffic Clustering</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body class="{{ 'light' if settings.theme == 'light' else 'dark' }}">
+    <div class="layout">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-logo">🛰</div>
+                <h2><span>Traffic</span> Clustering</h2>
+            </div>
+            <a class="nav-item" href="{{ url_for('index') }}">🏠 Dashboard</a>
+            <a class="nav-item" href="{{ url_for('clustering_job') }}">🧩 Clustering Job</a>
+            <a class="nav-item active" href="{{ url_for('history_page') }}">↺ History</a>
+            <a class="nav-item" href="{{ url_for('setting_page') }}">⚙ Setting</a>
+        </aside>
+        <main class="main">
+            <div class="topbar"></div>
+            <div class="content">
+                <h1 class="hero-title">Run History</h1>
+                <div class="hero-subtitle">Every clustering upload is stored here.</div>
+                <div class="panel">
+                    {% if history %}
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>File</th>
+                                <th>Points</th>
+                                <th>Clusters</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for run in history %}
+                            <tr>
+                                <td>{{ run.created_at }}</td>
+                                <td>{{ run.filename }}</td>
+                                <td>{{ run.points }}</td>
+                                <td>{{ run.clusters }}</td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                    {% else %}
+                    <div style="color:#9ab1d0;">No clustering history found yet.</div>
+                    {% endif %}
+                </div>
+            </div>
+        </main>
+    </div>
+</body>
+</html>
